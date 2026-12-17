@@ -1,72 +1,51 @@
 #!/usr/bin/env python3
-"""One Image: A Friendly Robot Trying to Bake Bread.
+"""One image: a friendly robot trying to bake bread.
 
-A tiny, earnest kitchen robot -- chef hat askew, dusted in flour -- proudly
-holds a hilariously lopsided sourdough loaf overhead: one side balloons up,
-the other droops. One clean comic idea, warm uncluttered kitchen, readable
-at a glance.
-
-Pure standard library: a small scanline rasteriser draws the scene at 2x
-supersampling, box-downscales to 1024x1024 for anti-aliased edges, and
-encodes the PNG by hand (zlib + struct). No Pillow, no network, no assets,
-so it runs anywhere Python 3 does.
-
-Writes /output/entry.png (ENTRY_OUTPUT overrides the path for local checks).
-Gate: whole PNG, 1024x1024, at most 1 MiB.
+Authored fresh for this retry. Pure standard library: a scanline
+rasteriser draws a tiny flour-dusted kitchen robot proudly holding a
+hilariously lopsided sourdough loaf overhead, supersampled 2x and
+box-downscaled to 1024x1024, PNG encoded by hand (zlib + struct).
+Writes entry.png into MAKEFUN_OUTPUT_DIR (default /output).
 """
 
 import math
 import os
+import stat
 import struct
+import sys
 import zlib
 
-S = 2            # supersampling factor
-W = H = 1024     # final size required by the gate
-CW, CH = W * S, H * S
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+SS = 2
+SIZE = 1024
+CW = SIZE * SS
 
 
-def hexcol(h):
+def rgb(h):
     return (int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16))
 
 
-# Palette: warm bakery creams, teal robot, golden crust.
-WALL_TOP = hexcol("#fff3da")
-WALL_BOT = hexcol("#ffdcae")
-ARCH = hexcol("#ffe9c4")
-ARCH_EDGE = hexcol("#f4c98b")
-COUNTER = hexcol("#b97a4a")
-COUNTER_TOP = hexcol("#d99a5f")
-SHADOW = hexcol("#c98d55")
-TEAL = hexcol("#2e8b8b")
-TEAL_DARK = hexcol("#1f6666")
-TEAL_LIGHT = hexcol("#57b8b0")
-CREAM = hexcol("#fff7ea")
-FACE = hexcol("#fffdf6")
-INK = hexcol("#33302e")
-CHEEK = hexcol("#ffb3a0")
-CRUST_DARK = hexcol("#a85f22")
-CRUST = hexcol("#d98a35")
-CRUST_LIGHT = hexcol("#f0b45e")
-CRUMB = hexcol("#ffe3ae")
-FLOUR = hexcol("#ffffff")
-APRON = hexcol("#fff1d6")
-APRON_EDGE = hexcol("#e8c88f")
-RED = hexcol("#e4573d")
-GOLD = hexcol("#f7c948")
+WALL_A, WALL_B = rgb("#fff6e0"), rgb("#ffdfae")
+ARCH, ARCH_EDGE = rgb("#ffedc9"), rgb("#f2c078")
+COUNTER, COUNTER_TOP = rgb("#a96f3f"), rgb("#cf9257")
+TEAL, TEAL_D, TEAL_L = rgb("#2f8f83"), rgb("#1e655c"), rgb("#5db8a9")
+CREAM, INK = rgb("#fff8ec"), rgb("#2e2a26")
+SCREEN, GLOW = rgb("#17403c"), rgb("#a9f0d2")
+CHEEK, GOLD, RED = rgb("#ffb59d"), rgb("#f6c453"), rgb("#e4573d")
+CRUST, CRUST_D, CRUST_L = rgb("#d98a35"), rgb("#a85f22"), rgb("#f2b968")
+CRUMB, FLOUR = rgb("#ffe6b3"), rgb("#ffffff")
+APRON, APRON_E = rgb("#fff1d6"), rgb("#e3c184")
 
 
 class Canvas:
-    """RGB canvas as a list of bytearray rows, drawn in 1024-space."""
-
     def __init__(self):
-        self.rows = [bytearray(CW * 3) for _ in range(CH)]
+        self.rows = [bytearray(CW * 3) for _ in range(CW)]
 
     def span(self, y, x0, x1, col, alpha=255):
-        """Fill one horizontal span (canvas pixels), optionally blended."""
-        if y < 0 or y >= CH:
+        if y < 0 or y >= CW:
             return
-        x0 = max(0, x0)
-        x1 = min(CW - 1, x1)
+        x0, x1 = max(0, x0), min(CW - 1, x1)
         if x1 < x0:
             return
         row = self.rows[y]
@@ -82,22 +61,21 @@ class Canvas:
                 row[i + 2] = (b * alpha + row[i + 2] * inv) // 255
 
     def rect(self, x0, y0, x1, y1, col, alpha=255):
-        for y in range(int(y0 * S), int(y1 * S)):
-            self.span(y, int(x0 * S), int(x1 * S) - 1, col, alpha)
+        for y in range(int(y0 * SS), int(y1 * SS)):
+            self.span(y, int(x0 * SS), int(x1 * SS) - 1, col, alpha)
 
     def ellipse(self, cx, cy, rx, ry, col, alpha=255):
-        cy_c, ry_c = cy * S, ry * S
-        for y in range(int(cy_c - ry_c), int(cy_c + ry_c) + 1):
-            t = (y - cy_c) / ry_c
+        for y in range(int((cy - ry) * SS), int((cy + ry) * SS) + 1):
+            t = (y / SS - cy) / ry
             if abs(t) >= 1:
                 continue
-            dx = rx * S * math.sqrt(1 - t * t)
-            self.span(y, int(cx * S - dx), int(cx * S + dx), col, alpha)
+            dx = rx * math.sqrt(1 - t * t)
+            self.span(y, int((cx - dx) * SS), int((cx + dx) * SS), col, alpha)
 
     def circle(self, cx, cy, r, col, alpha=255):
         self.ellipse(cx, cy, r, r, col, alpha)
 
-    def rounded_rect(self, x0, y0, x1, y1, rad, col, alpha=255):
+    def rrect(self, x0, y0, x1, y1, rad, col, alpha=255):
         self.rect(x0 + rad, y0, x1 - rad, y1, col, alpha)
         self.rect(x0, y0 + rad, x1, y1 - rad, col, alpha)
         for cx, cy in ((x0 + rad, y0 + rad), (x1 - rad, y0 + rad),
@@ -105,24 +83,21 @@ class Canvas:
             self.circle(cx, cy, rad, col, alpha)
 
     def polygon(self, pts, col, alpha=255):
-        """Scanline even-odd fill; pts in 1024-space."""
-        scaled = [(x * S, y * S) for x, y in pts]
+        scaled = [(x * SS, y * SS) for x, y in pts]
         ys = [p[1] for p in scaled]
         for y in range(int(min(ys)), int(max(ys)) + 1):
             nodes = []
-            n = len(scaled)
-            for i in range(n):
-                x_a, y_a = scaled[i]
-                x_b, y_b = scaled[(i + 1) % n]
-                if (y_a <= y < y_b) or (y_b <= y < y_a):
-                    nodes.append(x_a + (y - y_a) * (x_b - x_a) / (y_b - y_a))
+            for i in range(len(scaled)):
+                xa, ya = scaled[i]
+                xb, yb = scaled[(i + 1) % len(scaled)]
+                if (ya <= y < yb) or (yb <= y < ya):
+                    nodes.append(xa + (y - ya) * (xb - xa) / (yb - ya))
             nodes.sort()
             for i in range(0, len(nodes) - 1, 2):
                 self.span(y, int(nodes[i]), int(nodes[i + 1]), col, alpha)
 
-    def thick_line(self, p0, p1, width, col, alpha=255):
-        dist = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
-        steps = max(2, int(dist / 3))
+    def line(self, p0, p1, width, col, alpha=255):
+        steps = max(2, int(math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / 3))
         for i in range(steps + 1):
             t = i / steps
             self.circle(p0[0] + (p1[0] - p0[0]) * t,
@@ -130,233 +105,168 @@ class Canvas:
 
     def polyline(self, pts, width, col, alpha=255):
         for a, b in zip(pts, pts[1:]):
-            self.thick_line(a, b, width, col, alpha)
+            self.line(a, b, width, col, alpha)
 
     def arc(self, cx, cy, rx, ry, a0, a1, width, col, alpha=255):
-        """Thick elliptical arc; angles in degrees, 0 = right, CCW positive
-        in math space, so screen y is flipped."""
         steps = max(8, int(abs(a1 - a0) / 4))
         prev = None
         for i in range(steps + 1):
             a = math.radians(a0 + (a1 - a0) * i / steps)
             pt = (cx + rx * math.cos(a), cy - ry * math.sin(a))
             if prev is not None:
-                self.thick_line(prev, pt, width, col, alpha)
+                self.line(prev, pt, width, col, alpha)
             prev = pt
 
-    def sparkle(self, cx, cy, r, col=GOLD):
+    def sparkle(self, cx, cy, r):
         pts = []
         for i in range(8):
             ang = math.pi / 4 * i
             rad = r if i % 2 == 0 else r * 0.32
             pts.append((cx + rad * math.cos(ang), cy + rad * math.sin(ang)))
-        self.polygon(pts, col)
+        self.polygon(pts, GOLD)
 
 
-def chaikin(pts, rounds=3):
-    """Corner-cut a closed polygon into a smooth blob outline."""
+def smooth(pts, rounds=3):
     for _ in range(rounds):
         out = []
-        n = len(pts)
-        for i in range(n):
-            a, b = pts[i], pts[(i + 1) % n]
+        for i in range(len(pts)):
+            a, b = pts[i], pts[(i + 1) % len(pts)]
             out.append((a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25))
             out.append((a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75))
         pts = out
     return pts
 
 
-def scaled_about(pts, cx, cy, fx, fy):
-    return [(cx + (x - cx) * fx, cy + (y - cy) * fy) for x, y in pts]
+def grow(pts, cx, cy, f):
+    return [(cx + (x - cx) * f, cy + (y - cy) * f) for x, y in pts]
 
 
 def draw():
     c = Canvas()
-
-    # --- backdrop: warm wall gradient + soft arch window behind the hero ---
-    for y in range(CH):
-        t = y / CH
-        col = tuple(int(WALL_TOP[i] + (WALL_BOT[i] - WALL_TOP[i]) * t)
+    for y in range(CW):
+        t = y / CW
+        col = tuple(int(WALL_A[i] + (WALL_B[i] - WALL_A[i]) * t)
                     for i in range(3))
         c.span(y, 0, CW - 1, col)
-    c.rounded_rect(212, 70, 812, 880, 300, ARCH_EDGE)
-    c.rounded_rect(232, 90, 792, 880, 285, ARCH)
-    # faint tile lines low on the wall, kept quiet so the hero pops
-    for x in range(60, 1024, 128):
-        c.rect(x, 700, x + 3, 852, ARCH_EDGE, alpha=90)
-    c.rect(0, 700, 1024, 703, ARCH_EDGE, alpha=90)
+    c.rrect(200, 60, 824, 880, 300, ARCH_EDGE)
+    c.rrect(222, 82, 802, 880, 285, ARCH)
+    c.rect(0, 856, 1024, 1024, COUNTER)
+    c.rect(0, 856, 1024, 888, COUNTER_TOP)
+    c.ellipse(512, 916, 290, 32, rgb("#c98d55"), alpha=150)
 
-    # --- counter ---
-    c.rect(0, 852, 1024, 1024, COUNTER)
-    c.rect(0, 852, 1024, 884, COUNTER_TOP)
-    c.ellipse(512, 912, 300, 34, SHADOW, alpha=150)
-
-    # --- the hilariously lopsided loaf, held overhead ---
-    # One side balloons high (left), the other droops (right): the gag.
-    loaf_pts = chaikin([
-        (250, 400), (238, 300), (300, 190), (420, 118), (545, 128),
-        (640, 205), (742, 262), (800, 345), (768, 428), (640, 462),
-        (470, 468), (330, 448),
-    ])
-    c.polygon(scaled_about(loaf_pts, 520, 300, 1.035, 1.05), CRUST_DARK)
-    c.polygon(loaf_pts, CRUST)
-    # baked highlight on the ballooning side
-    glow = chaikin([(320, 300), (350, 205), (450, 160), (545, 190),
-                    (560, 280), (470, 345), (365, 345)])
-    c.polygon(glow, CRUST_LIGHT, alpha=170)
-    # drooping side shading
-    droop = chaikin([(640, 300), (745, 320), (770, 400), (690, 445),
-                     (610, 410), (600, 340)])
-    c.polygon(droop, CRUST_DARK, alpha=110)
-    # sourdough scoring slashes: pale crumb opening along the top, curved
-    # and tapered by drawing shrinking segments -- no bright core, so they
-    # read as baked cuts, not tubes
-    for pts in ([(345, 245), (390, 222), (445, 208), (505, 205)],
-                [(415, 308), (465, 285), (525, 274), (590, 278)],
-                [(555, 222), (600, 242), (640, 270), (672, 302)]):
-        c.polyline(pts, 20, CRUST_DARK, alpha=160)
+    # lopsided loaf: left side balloons, right side droops
+    loaf = smooth([(255, 405), (245, 300), (310, 195), (430, 122),
+                   (550, 132), (645, 210), (745, 268), (798, 350),
+                   (762, 430), (635, 462), (465, 468), (332, 450)])
+    c.polygon(grow(loaf, 520, 300, 1.04), CRUST_D)
+    c.polygon(loaf, CRUST)
+    c.polygon(smooth([(325, 300), (358, 208), (455, 165), (545, 195),
+                      (558, 282), (468, 345), (368, 345)]), CRUST_L, alpha=170)
+    c.polygon(smooth([(642, 302), (742, 322), (766, 400), (688, 444),
+                      (612, 410), (602, 342)]), CRUST_D, alpha=110)
+    for pts in ([(348, 248), (395, 224), (450, 210), (508, 208)],
+                [(418, 310), (468, 288), (528, 276), (590, 280)],
+                [(556, 226), (602, 246), (640, 274), (670, 304)]):
+        c.polyline(pts, 20, CRUST_D, alpha=160)
         c.polyline([(x, y - 4) for x, y in pts], 13, CRUMB)
-    # crust speckle for a baked finish
-    for x, y in ((330, 330), (390, 380), (500, 360), (590, 330), (680, 380),
-                 (450, 160), (610, 190), (290, 280), (720, 320), (540, 420)):
-        c.ellipse(x, y, 9, 5, CRUST_DARK, alpha=90)
-    # scattered flour dusting on the crust
-    for x, y, r in ((300, 360, 16), (700, 230, 12), (610, 395, 14),
-                    (430, 410, 11), (760, 380, 10)):
+    for x, y, r in ((302, 362, 16), (700, 234, 12), (612, 396, 14),
+                    (432, 412, 11), (758, 382, 10)):
         c.ellipse(x, y, r * 1.7, r, FLOUR, alpha=120)
+    # tilted tray
+    c.polygon([(240, 472), (790, 440), (804, 464), (254, 498)], TEAL_D)
+    c.polygon([(240, 472), (790, 440), (794, 452), (246, 484)], TEAL_L)
 
-    # tray the loaf rests on, tilted with the loaf's lean
-    c.polygon([(238, 470), (792, 438), (806, 462), (252, 496)], TEAL_DARK)
-    c.polygon([(238, 470), (792, 438), (796, 450), (244, 482)], TEAL_LIGHT)
-
-    # --- robot arms stretched up to the tray (drawn before the body) ---
-    # segmented metal arms: teal limb, pale joint rings, elbow bolts
-    c.polyline([(408, 724), (330, 600), (300, 486)], 44, TEAL)
-    c.polyline([(616, 724), (700, 598), (730, 462)], 44, TEAL)
-    for x, y in ((369, 662), (330, 600), (315, 543),
-                 (658, 661), (700, 598), (715, 530)):
-        c.circle(x, y, 23, TEAL_LIGHT)
-        c.circle(x, y, 10, TEAL_DARK)
+    # arms up to the tray
+    c.polyline([(410, 726), (332, 602), (302, 488)], 44, TEAL)
+    c.polyline([(614, 726), (698, 600), (728, 464)], 44, TEAL)
+    for x, y in ((371, 664), (332, 602), (317, 545),
+                 (656, 663), (698, 600), (713, 532)):
+        c.circle(x, y, 23, TEAL_L)
+        c.circle(x, y, 10, TEAL_D)
         c.circle(x, y, 4, GOLD)
-    # mitten hands gripping the tray edge, dusted white
-    c.circle(298, 478, 34, TEAL_LIGHT)
-    c.circle(732, 454, 34, TEAL_LIGHT)
-    c.circle(290, 466, 17, FLOUR, alpha=200)
-    c.circle(724, 442, 17, FLOUR, alpha=200)
+    c.circle(300, 480, 34, TEAL_L)
+    c.circle(730, 456, 34, TEAL_L)
+    c.circle(292, 468, 17, FLOUR, alpha=200)
+    c.circle(722, 444, 17, FLOUR, alpha=200)
 
-    # --- tiny body with apron ---
-    c.rounded_rect(398, 668, 626, 884, 90, TEAL)
-    c.rounded_rect(398, 668, 626, 884, 90, TEAL_DARK, alpha=0)
-    c.ellipse(512, 700, 114, 46, TEAL_LIGHT, alpha=130)
-    # apron
-    apron = chaikin([(452, 700), (572, 700), (596, 862), (428, 862)])
-    c.polygon(scaled_about(apron, 512, 790, 1.04, 1.03), APRON_EDGE)
+    # body + apron
+    c.rrect(400, 670, 624, 886, 90, TEAL)
+    c.ellipse(512, 702, 112, 44, TEAL_L, alpha=130)
+    apron = smooth([(454, 702), (570, 702), (594, 864), (430, 864)])
+    c.polygon(grow(apron, 512, 790, 1.04), APRON_E)
     c.polygon(apron, APRON)
-    c.rect(452, 700, 572, 722, RED)                     # neckerchief band
-    c.polygon([(488, 722), (536, 722), (512, 768)], RED)
-    # flour handprint on the apron: palm + four finger dots
-    c.ellipse(548, 812, 20, 24, FLOUR, alpha=210)
+    c.rect(454, 702, 570, 724, RED)
+    c.polygon([(490, 724), (534, 724), (512, 770)], RED)
+    c.ellipse(546, 814, 20, 24, FLOUR, alpha=210)
     for dx, dy in ((-20, -30), (-7, -36), (7, -36), (20, -29)):
-        c.ellipse(548 + dx, 812 + dy, 7, 12, FLOUR, alpha=210)
-    # chest control panel peeking over the apron: gauge + buttons, so the
-    # body reads as a machine, not a plush toy
-    c.rounded_rect(462, 724, 562, 772, 14, TEAL_DARK)
-    c.circle(492, 748, 15, CREAM)
-    c.polyline([(492, 748), (501, 738)], 5, RED)
-    c.circle(492, 748, 4, INK)
+        c.ellipse(546 + dx, 814 + dy, 7, 12, FLOUR, alpha=210)
+    c.rrect(464, 726, 560, 774, 14, TEAL_D)
+    c.circle(494, 750, 15, CREAM)
+    c.polyline([(494, 750), (503, 740)], 5, RED)
+    c.circle(494, 750, 4, INK)
     for bx, bcol in ((526, RED), (544, GOLD)):
-        c.circle(bx, 740, 7, bcol)
-        c.circle(bx, 758, 7, TEAL_LIGHT)
-    c.circle(442, 740, 6, TEAL_DARK)
-    c.circle(582, 740, 6, TEAL_DARK)
+        c.circle(bx, 742, 7, bcol)
+        c.circle(bx, 760, 7, TEAL_L)
+    c.ellipse(454, 898, 52, 22, TEAL_D)
+    c.ellipse(570, 898, 52, 22, TEAL_D)
 
-    # feet peeking under the body, standing on the counter
-    c.ellipse(452, 896, 52, 22, TEAL_DARK)
-    c.ellipse(572, 896, 52, 22, TEAL_DARK)
-    c.ellipse(440, 888, 30, 12, TEAL_LIGHT, alpha=160)
-    c.ellipse(560, 888, 30, 12, TEAL_LIGHT, alpha=160)
+    # head with screen face
+    c.circle(350, 598, 34, TEAL_D)
+    c.circle(674, 598, 34, TEAL_D)
+    c.circle(350, 598, 20, TEAL_L)
+    c.circle(674, 598, 20, TEAL_L)
+    c.circle(350, 598, 8, GOLD)
+    c.circle(674, 598, 8, GOLD)
+    c.ellipse(512, 594, 166, 146, TEAL_D)
+    c.ellipse(512, 590, 166, 146, TEAL)
+    c.ellipse(468, 502, 90, 34, TEAL_L, alpha=110)
+    c.rrect(390, 514, 634, 694, 78, SCREEN)
+    for sx, sy in ((422, 546), (602, 546), (422, 662), (602, 662)):
+        c.circle(sx, sy, 7, TEAL_L)
+    c.ellipse(410, 502, 40, 17, FLOUR, alpha=200)
+    c.arc(458, 614, 34, 30, 15, 165, 16, TEAL_L, alpha=120)
+    c.arc(566, 614, 34, 30, 15, 165, 16, TEAL_L, alpha=120)
+    c.arc(458, 614, 34, 30, 15, 165, 11, GLOW)
+    c.arc(566, 614, 34, 30, 15, 165, 11, GLOW)
+    c.arc(512, 638, 30, 25, 200, 340, 10, GLOW)
+    c.ellipse(426, 648, 26, 15, CHEEK, alpha=220)
+    c.ellipse(598, 648, 26, 15, CHEEK, alpha=220)
 
-    # --- head: rounded metal shell, dark screen face, earnest glow ---
-    c.circle(348, 596, 34, TEAL_DARK)                   # ear caps / dials
-    c.circle(676, 596, 34, TEAL_DARK)
-    c.circle(348, 596, 20, TEAL_LIGHT)
-    c.circle(676, 596, 20, TEAL_LIGHT)
-    c.circle(348, 596, 8, GOLD)
-    c.circle(676, 596, 8, GOLD)
-    c.ellipse(512, 592, 166, 146, TEAL_DARK)
-    c.ellipse(512, 588, 166, 146, TEAL)
-    c.ellipse(470, 500, 90, 34, TEAL_LIGHT, alpha=110)  # shell highlight
-    # screen face
-    c.rounded_rect(388, 512, 636, 692, 78, hexcol("#173f3f"))
-    c.rounded_rect(398, 522, 626, 682, 70, hexcol("#1d4d4a"))
-    # panel screws in the screen corners
-    for sx, sy in ((420, 544), (604, 544), (420, 660), (604, 660)):
-        c.circle(sx, sy, 7, TEAL_LIGHT)
-        c.polyline([(sx - 4, sy), (sx + 4, sy)], 3, TEAL_DARK)
-    # flour smudge on the shell and one screen corner
-    c.ellipse(408, 500, 40, 17, FLOUR, alpha=200)
-    c.ellipse(618, 676, 22, 10, FLOUR, alpha=80)
-    # closed, proud, happy glowing eyes (^ ^)
-    glow_eye = hexcol("#aef2d8")
-    c.arc(456, 612, 34, 30, 15, 165, 16, TEAL_LIGHT, alpha=120)
-    c.arc(568, 612, 34, 30, 15, 165, 16, TEAL_LIGHT, alpha=120)
-    c.arc(456, 612, 34, 30, 15, 165, 11, glow_eye)
-    c.arc(568, 612, 34, 30, 15, 165, 11, glow_eye)
-    # speaker-grille smile: a glowing arc over three grille slots
-    c.arc(512, 636, 30, 25, 200, 340, 10, glow_eye)
-    for gx in (492, 512, 532):
-        c.rounded_rect(gx - 4, 668, gx + 4, 680, 4, TEAL_LIGHT, alpha=170)
-    # rosy LED cheeks
-    c.ellipse(424, 646, 26, 15, CHEEK, alpha=220)
-    c.ellipse(600, 646, 26, 15, CHEEK, alpha=220)
-
-    # --- chef hat, smaller and tilted left, squashed under the tray ---
-    hat = chaikin([(402, 500), (388, 452), (428, 420), (492, 412),
-                   (552, 428), (578, 462), (562, 504)])
-    c.polygon(scaled_about(hat, 483, 460, 1.05, 1.07), APRON_EDGE)
+    # tilted chef hat + antenna
+    hat = smooth([(404, 502), (390, 454), (430, 422), (494, 414),
+                  (552, 430), (578, 464), (562, 506)])
+    c.polygon(grow(hat, 484, 462, 1.05), APRON_E)
     c.polygon(hat, CREAM)
-    c.rounded_rect(398, 486, 568, 524, 18, CREAM)
-    c.rect(398, 514, 568, 524, APRON_EDGE, alpha=170)
-    c.ellipse(458, 448, 34, 15, FLOUR, alpha=220)       # flour on the hat
-    # antenna with a glowing ball, poking out right of the hat
-    c.polyline([(596, 500), (632, 448)], 9, TEAL_DARK)
-    c.circle(638, 440, 17, GOLD)
-    c.circle(632, 434, 6, FLOUR, alpha=220)
-    # --- flour puffs + sparkles: the triumphant moment ---
-    for x, y, r, a in ((188, 438, 34, 150), (232, 400, 23, 170),
-                       (836, 408, 36, 150), (794, 362, 22, 170),
-                       (162, 566, 20, 130), (864, 546, 21, 130),
-                       (512, 88, 18, 140)):
+    c.rrect(400, 488, 566, 526, 18, CREAM)
+    c.rect(400, 516, 566, 526, APRON_E, alpha=170)
+    c.ellipse(460, 450, 34, 15, FLOUR, alpha=220)
+    c.polyline([(594, 502), (630, 450)], 9, TEAL_D)
+    c.circle(636, 442, 17, GOLD)
+    c.circle(630, 436, 6, FLOUR, alpha=220)
+
+    # flour puffs, sparkles, props
+    for x, y, r, a in ((188, 440, 34, 150), (834, 410, 36, 150),
+                       (162, 568, 20, 130), (862, 548, 21, 130)):
         c.circle(x, y, r, FLOUR, alpha=a)
         c.circle(x + r * 0.7, y + r * 0.35, r * 0.62, FLOUR, alpha=a)
-    for x, y, r in ((150, 250, 30), (880, 220, 34), (856, 660, 24),
-                    (140, 700, 22), (700, 110, 22)):
+    for x, y, r in ((150, 252, 30), (878, 222, 34), (854, 662, 24),
+                    (142, 702, 22), (702, 112, 22)):
         c.sparkle(x, y, r)
-    # flour specks drifting down
-    for x, y in ((260, 560), (760, 580), (330, 150), (690, 150),
-                 (200, 640), (820, 640), (450, 90), (600, 80)):
-        c.circle(x, y, 6, FLOUR, alpha=200)
-
-    # small props on the counter: flour sack + rolling pin, kept minimal
-    sack = chaikin([(118, 852), (128, 762), (168, 738), (212, 762),
-                    (222, 852)])
-    c.polygon(sack, hexcol("#e8d3ac"))
-    c.ellipse(170, 756, 42, 16, FLOUR)
-    c.circle(170, 812, 17, GOLD)
-    c.polyline([(800, 862), (918, 846)], 30, hexcol("#d9a066"))
-    c.polyline([(782, 865), (806, 862)], 14, COUNTER)
-    c.polyline([(914, 847), (940, 843)], 14, COUNTER)
-
+    sack = smooth([(120, 856), (130, 766), (170, 742), (212, 766),
+                   (222, 856)])
+    c.polygon(sack, rgb("#e8d3ac"))
+    c.ellipse(171, 760, 42, 16, FLOUR)
+    c.circle(171, 814, 17, GOLD)
+    c.polyline([(802, 864), (916, 848)], 30, rgb("#d9a066"))
     return c
 
 
 def downscale(canvas):
-    """Box-downscale the 2x canvas to 1024x1024 rows."""
     out = []
-    for y in range(H):
+    for y in range(SIZE):
         top, bot = canvas.rows[2 * y], canvas.rows[2 * y + 1]
-        row = bytearray(W * 3)
-        for x in range(W):
+        row = bytearray(SIZE * 3)
+        for x in range(SIZE):
             i, j = x * 6, x * 3
             row[j] = (top[i] + top[i + 3] + bot[i] + bot[i + 3]) // 4
             row[j + 1] = (top[i + 1] + top[i + 4] + bot[i + 1] + bot[i + 4]) // 4
@@ -371,22 +281,26 @@ def encode_png(rows):
                 + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
 
     raw = b"".join(b"\x00" + row for row in rows)
-    ihdr = struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0)
+    ihdr = struct.pack(">IIBBBBB", SIZE, SIZE, 8, 2, 0, 0, 0)
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
 def main():
     png = encode_png(downscale(draw()))
-    assert png[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
-    assert len(png) <= 1_048_576, f"over the 1 MiB gate: {len(png)} bytes"
-    out = os.environ.get("ENTRY_OUTPUT", "/output/entry.png")
-    parent = os.path.dirname(out)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    with open(out, "wb") as fh:
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(png) <= 1_048_576, len(png)
+    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    os.makedirs(out_dir, exist_ok=True)
+    for name in os.listdir(out_dir):
+        path = os.path.join(out_dir, name)
+        if os.path.isfile(path):
+            os.remove(path)
+    target = os.path.join(out_dir, "entry.png")
+    with open(target, "wb") as fh:
         fh.write(png)
-    print(f"wrote {out}: {W}x{H} PNG, {len(png)} bytes")
+    os.chmod(target, stat.S_IRUSR | stat.S_IWUSR | stat.S_IRGRP | stat.S_IROTH)
+    print(f"wrote {target}: {SIZE}x{SIZE} PNG, {len(png)} bytes")
 
 
 if __name__ == "__main__":

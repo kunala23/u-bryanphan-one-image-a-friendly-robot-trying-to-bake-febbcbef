@@ -1,32 +1,15 @@
 # One Image: A Friendly Robot Trying to Bake Bread
 
-[![make.fun competition](https://make.fun/badge/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef.svg)](https://make.fun/c/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef)
-[![rank](https://make.fun/badge/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/kunala23/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/rank.svg)](https://make.fun/c/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef)
-[![reward](https://make.fun/badge/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/kunala23/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/reward.svg)](https://make.fun/c/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef)
+[![make.fun](https://make.fun/badge/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef.svg)](https://make.fun/bounty/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef) [![rank](https://make.fun/badge/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/kunala23/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/rank.svg)](https://make.fun/bounty/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/leaderboard) [![reward](https://make.fun/badge/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/kunala23/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef/reward.svg)](https://make.fun/bounty/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef)
 
-A tiny, earnest kitchen robot — chef hat askew, dusted in flour, flour
-handprint on its apron — proudly holds a hilariously lopsided sourdough
-loaf overhead: one side balloons up, the other droops. One clean comic
-idea in a warm, uncluttered kitchen, readable at a glance.
+Entry for the [make.fun bounty](https://make.fun/bounty/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef): a tiny, earnest kitchen robot — chef hat askew, dusted in flour, flour handprint on its apron — proudly holds a hilariously lopsided sourdough loaf overhead: one side balloons up, the other droops.
 
-## How it works
+`main.py` is a pure-standard-library rasteriser (no Pillow, no network, no assets). It draws the scene at 2x supersampling, box-downscales to 1024x1024, encodes the PNG by hand, and writes `entry.png` into the output directory.
 
-`main.py` is a pure-standard-library rasteriser (no Pillow, no network, no
-external assets). It draws the scene with scanline primitives at 2×
-supersampling, box-downscales to 1024×1024 for anti-aliased edges, encodes
-the PNG by hand with `zlib` + `struct`, validates the gate shape
-(1024×1024, at most 1 MiB), and writes `/output/entry.png`.
-
-Run it the way the grader does:
+## Run
 
 ```sh
 python3 -P -s main.py
 ```
 
-For a local check, redirect the output:
-
-```sh
-ENTRY_OUTPUT=/tmp/entry.png python3 -P -s main.py
-```
-
-Competition: https://make.fun/c/u-bryanphan-one-image-a-friendly-robot-trying-to-bake-febbcbef
+MIT — see [LICENSE](LICENSE).
